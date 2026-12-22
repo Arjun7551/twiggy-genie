@@ -10,6 +10,8 @@ type Profile = {
   diet: string;
   allergens: string[];
   delivery_address: string | null;
+  delivery_lat: number | null;
+  delivery_lng: number | null;
   city: string | null;
   budget: number | null;
 };
@@ -41,35 +43,92 @@ export default function ProfileForm({
     setLoading(true);
     setMessage("");
 
-    const supabase = createClient();
+    try {
+      const supabase = createClient();
 
-    const allergenList = allergens
-      .split(",")
-      .map((item) => item.trim().toLowerCase())
-      .filter(Boolean);
+      const allergenList = allergens
+        .split(",")
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean);
 
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        full_name: fullName.trim(),
-        diet,
-        allergens: allergenList,
-        delivery_address: address.trim(),
-        city: city.trim(),
-        budget: budget === "" ? null : Number(budget),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", (await supabase.auth.getUser()).data.user?.id ?? "");
+      let deliveryLat: number | null = null;
+      let deliveryLng: number | null = null;
 
-    setLoading(false);
+      const cleanAddress = address.trim();
+      const cleanCity = city.trim();
 
-    if (error) {
-      setMessage(error.message);
-      return;
+      // Reuse existing coordinates if the address and city are unchanged.
+      if (
+        cleanAddress &&
+        cleanAddress === (profile.delivery_address ?? "") &&
+        cleanCity === (profile.city ?? "") &&
+        profile.delivery_lat !== null &&
+        profile.delivery_lng !== null
+      ) {
+        deliveryLat = profile.delivery_lat;
+        deliveryLng = profile.delivery_lng;
+      } else if (cleanAddress) {
+        // Geocode a new or changed delivery address.
+        const response = await fetch(
+          `/api/geocode?address=${encodeURIComponent(
+            `${cleanAddress}, ${cleanCity}, India`
+          )}`
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            result.error || "Could not locate your delivery address."
+          );
+        }
+
+        deliveryLat = result.latitude;
+        deliveryLng = result.longitude;
+      }
+
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError || !user) {
+        throw new Error("Your session has expired. Please log in again.");
+      }
+
+      const { error } = await supabase
+        .from("profiles")
+        .update({
+          full_name: fullName.trim(),
+          diet,
+          allergens: allergenList,
+          delivery_address: cleanAddress || null,
+          delivery_lat: deliveryLat,
+          delivery_lng: deliveryLng,
+          city: cleanCity,
+          budget: budget === "" ? null : Number(budget),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", user.id);
+
+      if (error) throw error;
+
+      setMessage(
+        cleanAddress
+          ? "Profile and delivery coordinates saved successfully."
+          : "Profile updated successfully."
+      );
+
+      router.refresh();
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Failed to update profile."
+      );
+    } finally {
+      setLoading(false);
     }
-
-    setMessage("Profile updated successfully.");
-    router.refresh();
   }
 
   async function handleLogout() {
