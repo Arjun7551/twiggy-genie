@@ -2,34 +2,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-const STATUS_ORDER = [
-  "placed",
-  "accepted",
-  "preparing",
-  "out_for_delivery",
-  "delivered",
-] as const;
-
-type OrderStatus = (typeof STATUS_ORDER)[number];
-
-function getSimulatedStatus(
-  createdAt: string,
-  etaMinutes: number
-): OrderStatus {
-  const elapsedMinutes =
-    (Date.now() - new Date(createdAt).getTime()) / 60000;
-
-  // Compress the real ETA into a maximum 10-minute demo lifecycle.
-  const duration = Math.max(5, Math.min(etaMinutes, 10));
-
-  if (elapsedMinutes >= duration) return "delivered";
-  if (elapsedMinutes >= duration * 0.6) return "out_for_delivery";
-  if (elapsedMinutes >= duration * 0.3) return "preparing";
-  if (elapsedMinutes >= duration * 0.1) return "accepted";
-
-  return "placed";
-}
-
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }

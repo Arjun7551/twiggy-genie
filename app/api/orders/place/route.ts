@@ -52,7 +52,10 @@ export async function POST(request: NextRequest) {
         message.includes("Invalid confirmation ID") ||
         message.includes("already been used") ||
         message.includes("expired") ||
-        message.includes("no longer active")
+        message.includes("no longer active") ||
+        message.includes("stale") ||
+        message.includes("changed") ||
+        message.includes("no longer available")
       ) {
         return NextResponse.json(
           { error: message },
