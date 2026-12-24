@@ -1,8 +1,10 @@
-
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { SparklesIcon } from "@/components/genie/icons";
+import { MirchiJin } from "@/components/genie/mirchi-jin";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SignupPage() {
@@ -27,7 +29,7 @@ export default function SignupPage() {
         data: {
           full_name: fullName,
         },
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=/profile`,
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=/`,
       },
     });
 
@@ -42,81 +44,137 @@ export default function SignupPage() {
       router.push("/profile");
       router.refresh();
     } else {
-      setMessage("Account created. Please check your email to verify your account before logging in.");
+      setMessage(
+        "Account created! Check your email to verify your account, then log in.",
+      );
     }
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <form
-        onSubmit={handleSignup}
-        className="w-full max-w-md space-y-5 rounded-2xl bg-white p-8 shadow"
-      >
-        <h1 className="text-3xl font-bold text-gray-900">
-          Create your account
-        </h1>
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-ivory px-4 py-10">
+      <div
+        className="pointer-events-none absolute -top-28 -right-28 h-96 w-96 rounded-full bg-saffron/20 blur-3xl"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -bottom-28 -left-28 h-96 w-96 rounded-full bg-terracotta/20 blur-3xl"
+        aria-hidden="true"
+      />
 
-        <p className="text-sm text-gray-500">
-          Sign up to start ordering with Twiggy Genie.
-        </p>
+      <div className="relative grid w-full max-w-4xl overflow-hidden rounded-3xl border border-forest/15 bg-surface shadow-xl md:grid-cols-[1.05fr_1fr]">
+        <div className="relative flex flex-col justify-between bg-gradient-to-br from-saffron via-terracotta to-terracotta p-8 text-surface">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-surface/20 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-surface">
+              <SparklesIcon size={12} />
+              Twiggy Genie
+            </span>
+            <h1 className="mt-5 font-display text-4xl font-bold leading-tight">
+              Smarter cravings start here.
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-surface/90">
+              Save your food preferences once. Mirchi-Jin will use them as you explore.
+            </p>
+          </div>
 
-        <div>
-          <label className="mb-1 block text-sm font-medium text-gray-800">Full name</label>
-          <input
-            required
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900 placeholder:text-gray-400 focus:border-orange-500 focus:outline-none"
-            placeholder="Your full name"
-          />
+          <div className="mt-8 flex items-center justify-center">
+            <MirchiJin
+              mood="celebrate"
+              size="xl"
+              animate
+              label="Mirchi-Jin celebrating your signup"
+            />
+          </div>
         </div>
 
-        <div>
-          <label className="mb-1 block text-sm font-medium text-gray-800">Email</label>
-          <input
-            required
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900 placeholder:text-gray-400 focus:border-orange-500 focus:outline-none"
-            placeholder="you@example.com"
-          />
-        </div>
+        <form onSubmit={handleSignup} className="flex flex-col justify-center space-y-4 p-8 sm:p-10">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-forest">
+              Create your account
+            </h2>
+            <p className="mt-1 text-sm text-forest/70">
+              Sign up to start ordering with Twiggy Genie.
+            </p>
+          </div>
 
-        <div>
-          <label className="mb-1 block text-sm font-medium text-gray-800">Password</label>
-          <input
-            required
-            type="password"
-            minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 bg-white p-3 text-gray-900 placeholder:text-gray-400 focus:border-orange-500 focus:outline-none"
-            placeholder="At least 6 characters"
-          />
-        </div>
+          <div>
+            <label
+              htmlFor="signup-name"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-forest/80"
+            >
+              Full name
+            </label>
+            <input
+              id="signup-name"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Your full name"
+              className="w-full rounded-xl border border-forest/20 bg-ivory/60 px-3.5 py-3 text-sm text-forest placeholder:text-forest/45 focus:border-terracotta focus:bg-surface focus:outline-none focus:ring-2 focus:ring-saffron/40"
+            />
+          </div>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-lg bg-orange-500 p-3 font-semibold text-white hover:bg-orange-600 disabled:opacity-50"
-        >
-          {loading ? "Creating account..." : "Sign up"}
-        </button>
+          <div>
+            <label
+              htmlFor="signup-email"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-forest/80"
+            >
+              Email
+            </label>
+            <input
+              id="signup-email"
+              required
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="w-full rounded-xl border border-forest/20 bg-ivory/60 px-3.5 py-3 text-sm text-forest placeholder:text-forest/45 focus:border-terracotta focus:bg-surface focus:outline-none focus:ring-2 focus:ring-saffron/40"
+            />
+          </div>
 
-        {message && (
-          <p role="status" className="text-sm text-center text-gray-700">
-            {message}
+          <div>
+            <label
+              htmlFor="signup-password"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-forest/80"
+            >
+              Password
+            </label>
+            <input
+              id="signup-password"
+              required
+              type="password"
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="At least 6 characters"
+              className="w-full rounded-xl border border-forest/20 bg-ivory/60 px-3.5 py-3 text-sm text-forest placeholder:text-forest/45 focus:border-terracotta focus:bg-surface focus:outline-none focus:ring-2 focus:ring-saffron/40"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-xl bg-saffron py-3 text-sm font-bold text-forest shadow-sm transition-transform hover:brightness-95 active:scale-[0.98] disabled:opacity-50"
+          >
+            {loading ? "Creating account..." : "Sign up"}
+          </button>
+
+          {message && (
+            <p
+              role="status"
+              className="rounded-xl border border-forest/20 bg-sage/60 px-3.5 py-2 text-center text-xs font-medium text-forest"
+            >
+              {message}
+            </p>
+          )}
+
+          <p className="text-center text-sm text-forest/75">
+            Already have an account?{" "}
+            <Link href="/login" className="font-bold text-terracotta hover:underline">
+              Log in
+            </Link>
           </p>
-        )}
-
-        <p className="text-center text-sm text-gray-600">
-          Already have an account?{" "}
-          <a href="/login" className="font-semibold text-orange-600">
-            Log in
-          </a>
-        </p>
-      </form>
+        </form>
+      </div>
     </main>
   );
 }

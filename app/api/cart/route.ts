@@ -1,6 +1,8 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { collectCartRows } from "@/lib/commerce/cart-pagination";
+import { buildCartResponse, type CartReadDishRow } from "@/lib/commerce/cart-read";
 
 export async function GET() {
   try {
@@ -37,13 +39,17 @@ export async function GET() {
       });
     }
 
-    // Fetch cart items
-    const { data: cartItems, error: itemsError } = await supabase
-      .from("cart_items")
-      .select("id, dish_id, quantity")
-      .eq("cart_id", cart.id);
-
-    if (itemsError) throw itemsError;
+    const cartItems = await collectCartRows(async (cursor, pageSize) => {
+      let query = supabase
+        .from("cart_items")
+        .select("id, dish_id, quantity")
+        .eq("cart_id", cart.id)
+        .order("id", { ascending: true })
+        .limit(pageSize);
+      if (cursor !== null) query = query.gt("id", cursor);
+      const { data, error } = await query;
+      return { rows: data ?? [], error };
+    });
 
     if (!cartItems || cartItems.length === 0) {
       return NextResponse.json({
@@ -55,54 +61,19 @@ export async function GET() {
       });
     }
 
-    // Fetch dish details
+    const dishMap = new Map<string, CartReadDishRow>();
     const dishIds = cartItems.map((item) => item.dish_id);
+    for (let start = 0; start < dishIds.length; start += 100) {
+      const batch = dishIds.slice(start, start + 100);
+      const { data: dishes, error: dishesError } = await supabase
+        .from("dishes")
+        .select("id, name, restaurant_id, price, veg_type, rating")
+        .in("id", batch);
+      if (dishesError) throw dishesError;
+      for (const dish of dishes ?? []) dishMap.set(dish.id, dish);
+    }
 
-    const { data: dishes, error: dishesError } = await supabase
-      .from("dishes")
-      .select("id, name, restaurant_id, price, veg_type, rating")
-      .in("id", dishIds);
-
-    if (dishesError) throw dishesError;
-
-    const dishMap = new Map(
-      dishes.map((dish) => [dish.id, dish])
-    );
-
-    const items = cartItems.map((item) => {
-      const dish = dishMap.get(item.dish_id);
-
-      if (!dish) {
-        throw new Error(`Dish ${item.dish_id} not found.`);
-      }
-
-      return {
-        cartItemId: item.id,
-        dishId: dish.id,
-        name: dish.name,
-        restaurantId: dish.restaurant_id,
-        quantity: item.quantity,
-        unitPrice: Number(dish.price),
-        itemTotal: Number(dish.price) * item.quantity,
-        vegType: dish.veg_type,
-        rating: dish.rating,
-      };
-    });
-
-    const subtotal = items.reduce(
-      (total, item) => total + item.itemTotal,
-      0
-    );
-
-    return NextResponse.json({
-      cartId: cart.id,
-      items,
-      itemCount: items.reduce(
-        (total, item) => total + item.quantity,
-        0
-      ),
-      subtotal,
-    });
+    return NextResponse.json(buildCartResponse(cart.id, cartItems, dishMap));
 
   } catch (error) {
     console.error("View cart error:", error);

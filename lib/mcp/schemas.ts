@@ -5,6 +5,7 @@ export const searchRestaurantsInput = {
   cuisine: z.string().trim().min(1).max(100).optional(),
   search: z.string().trim().min(1).max(100).optional(),
   vegType: z.enum(["veg", "egg", "nonveg"]).optional(),
+  maxDishPrice: z.number().finite().nonnegative().optional(),
   minRating: z.number().min(0).max(5).optional(),
   maxPriceBand: z.number().int().min(1).max(4).optional(),
   openOnly: z.boolean().optional(),
@@ -14,7 +15,15 @@ export const searchRestaurantsOutput = z.object({
   count: z.number().int().nonnegative(),
 });
 
-export const getMenuInput = { restaurantId: z.string().trim().min(1).max(80) };
+export const getMenuInput = {
+  restaurantId: z.string().trim().min(1).max(80),
+  search: z.string().trim().min(1).max(100).optional(),
+  maxPrice: z.number().finite().nonnegative().optional(),
+  maxSpiceLevel: z.number().int().min(0).max(5).optional(),
+  minRating: z.number().min(0).max(5).optional(),
+  vegType: z.enum(["veg", "egg", "nonveg"]).optional(),
+  jainFriendly: z.boolean().optional(),
+};
 export const getMenuOutput = z.object({ restaurant: z.record(z.string(), z.unknown()).nullable(), dishes: z.array(z.record(z.string(), z.unknown())), count: z.number().int().nonnegative() });
 
 export const addToCartInput = { dishId: z.string().trim().min(1).max(80), quantity: z.number().int().min(1).max(20).default(1) };

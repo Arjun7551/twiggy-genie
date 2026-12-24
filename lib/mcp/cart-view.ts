@@ -1,3 +1,5 @@
+import { collectCartRows as collectCommerceCartRows } from "../commerce/cart-pagination";
+
 export type CartDish = {
   id: string;
   name: string;
@@ -14,23 +16,7 @@ export type CartRow = {
   dishes: CartDish | CartDish[] | null;
 };
 
-export async function collectCartRows(
-  fetchPage: (cursor: string | null, pageSize: number) => Promise<{ rows: CartRow[]; error: unknown | null }>,
-  pageSize = 100,
-): Promise<CartRow[]> {
-  if (!Number.isInteger(pageSize) || pageSize < 1) throw new Error("Invalid cart page size.");
-  const rows: CartRow[] = [];
-  let cursor: string | null = null;
-  while (true) {
-    const page = await fetchPage(cursor, pageSize);
-    if (page.error) throw new Error("Cart item pagination failed.");
-    rows.push(...page.rows);
-    if (page.rows.length < pageSize) return rows;
-    const lastId = page.rows.at(-1)?.id;
-    if (!lastId || lastId === cursor) throw new Error("Cart item pagination did not advance.");
-    cursor = lastId;
-  }
-}
+export const collectCartRows = collectCommerceCartRows<CartRow>;
 
 export function buildCartView(cartId: string, rows: CartRow[]) {
   const items = rows.map((row) => {

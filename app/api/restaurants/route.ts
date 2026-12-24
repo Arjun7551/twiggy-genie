@@ -1,11 +1,22 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { collectKeysetRows, sortRestaurantResults } from "@/lib/mcp/restaurant-search";
+import { filterDishesForProfile, normalizeAllergens } from "@/lib/ai/constraints";
 
 export async function GET(request: NextRequest) {
   try {
     const supabase = await createClient();
     const params = request.nextUrl.searchParams;
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    let profile = { diet: "veg", allergens: [] as string[], city: null as string | null, delivery_lat: null as number | null, delivery_lng: null as number | null };
+    if (user) {
+      const { data: profileRow, error: profileError } = await supabase.from("profiles")
+        .select("diet,allergens,city,delivery_lat,delivery_lng").eq("id", user.id).maybeSingle();
+      if (profileError) throw profileError;
+      if (profileRow) profile = { diet: profileRow.diet ?? "veg", allergens: normalizeAllergens(profileRow.allergens), city: profileRow.city ?? null, delivery_lat: profileRow.delivery_lat, delivery_lng: profileRow.delivery_lng };
+    }
 
     const city = params.get("city")?.trim();
     const cuisine = params.get("cuisine")?.trim();
@@ -93,32 +104,20 @@ export async function GET(request: NextRequest) {
     }
 
     // 2. Fetch restaurants
-    let query = supabase
-      .from("restaurants")
-      .select("*")
-      .order("rating", { ascending: false });
-
-    if (city) query = query.ilike("city", city);
-    if (cuisine) query = query.ilike("cuisine", cuisine);
-    if (search) query = query.ilike("name", `%${search}%`);
-
-    if (minRating !== null) {
-      query = query.gte("rating", minRating);
-    }
-
-    if (maxPriceBand !== null) {
-      query = query.lte("price_band", maxPriceBand);
-    }
-
-    if (openOnlyParam?.toLowerCase() === "true") {
-      query = query.eq("is_open", true);
-    }
-
-    const { data: restaurants, error } = await query;
-
-    if (error) throw error;
-
-    let filteredRestaurants = restaurants ?? [];
+    const requestedCity = city || (user ? profile.city : null);
+    let filteredRestaurants = await collectKeysetRows(async (cursor, pageSize) => {
+      let query = supabase.from("restaurants").select("*").order("id", { ascending: true }).limit(pageSize);
+      if (cursor !== null) query = query.gt("id", cursor);
+      if (requestedCity) query = query.ilike("city", requestedCity);
+      if (cuisine) query = query.ilike("cuisine", cuisine);
+      if (search) query = query.ilike("name", `%${search}%`);
+      if (minRating !== null) query = query.gte("rating", minRating);
+      if (maxPriceBand !== null) query = query.lte("price_band", maxPriceBand);
+      if (openOnlyParam !== null) query = query.eq("is_open", openOnlyParam.toLowerCase() === "true");
+      const { data, error } = await query;
+      return { rows: data ?? [], error };
+    });
+    filteredRestaurants = sortRestaurantResults(filteredRestaurants);
 
     if (filteredRestaurants.length === 0) {
       return NextResponse.json({
@@ -128,76 +127,33 @@ export async function GET(request: NextRequest) {
     }
 
     // 3. Apply dish-level filters
-    let matchingDishes: {
-      restaurant_id: string;
-      prep_minutes: number;
-    }[] = [];
-
-    if (vegType || maxDishPrice !== null || maxEtaMinutes !== null) {
-      const restaurantIds = filteredRestaurants.map(
-        (restaurant) => restaurant.id
-      );
-
-      let dishQuery = supabase
-        .from("dishes")
-        .select("restaurant_id, prep_minutes")
-        .in("restaurant_id", restaurantIds);
-
-      if (vegType) {
-        dishQuery = dishQuery.eq("veg_type", vegType);
-      }
-
-      if (maxDishPrice !== null) {
-        dishQuery = dishQuery.lte("price", maxDishPrice);
-      }
-
-      const { data, error: dishError } = await dishQuery;
-
-      if (dishError) throw dishError;
-
-      matchingDishes = data ?? [];
-
-      const matchingRestaurantIds = new Set(
-        matchingDishes.map((dish) => dish.restaurant_id)
-      );
-
-      filteredRestaurants = filteredRestaurants.filter(
-        (restaurant) => matchingRestaurantIds.has(restaurant.id)
-      );
-
-      if (filteredRestaurants.length === 0) {
-        return NextResponse.json({
-          restaurants: [],
-          count: 0,
-        });
-      }
-    }
+    const restaurantIds = filteredRestaurants.map((restaurant) => restaurant.id);
+    const matchingDishRows = restaurantIds.length ? await collectKeysetRows(async (cursor, pageSize) => {
+      let dishQuery = supabase.from("dishes").select("id,restaurant_id,veg_type,jain_friendly,allergens,price,prep_minutes")
+        .in("restaurant_id", restaurantIds).order("id", { ascending: true }).limit(pageSize);
+      if (cursor !== null) dishQuery = dishQuery.gt("id", cursor);
+      if (vegType) dishQuery = dishQuery.eq("veg_type", vegType);
+      if (maxDishPrice !== null) dishQuery = dishQuery.lte("price", maxDishPrice);
+      const { data, error } = await dishQuery;
+      return { rows: data ?? [], error };
+    }) : [];
+    const matchingDishes = user ? filterDishesForProfile(matchingDishRows, profile, maxDishPrice ?? undefined) : matchingDishRows;
+    const matchingRestaurantIds = new Set(matchingDishes.map((dish) => dish.restaurant_id));
+    filteredRestaurants = filteredRestaurants.filter((restaurant) => matchingRestaurantIds.has(restaurant.id));
+    if (filteredRestaurants.length === 0) return NextResponse.json({ restaurants: [], count: 0 });
 
     // 4. Apply delivery ETA filter
     if (maxEtaMinutes !== null) {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError || !user) {
+      if (!user) {
         return NextResponse.json(
           { error: "Please log in to filter by delivery ETA." },
           { status: 401 }
         );
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("delivery_lat, delivery_lng")
-        .eq("id", user.id)
-        .single();
-
-      if (profileError) throw profileError;
-
       if (
-        profile?.delivery_lat == null ||
-        profile?.delivery_lng == null
+        profile.delivery_lat == null ||
+        profile.delivery_lng == null
       ) {
         return NextResponse.json(
           { error: "Please save a valid delivery address in your profile." },
@@ -218,10 +174,11 @@ export async function GET(request: NextRequest) {
       for (const dish of matchingDishes) {
         const current = prepTimeByRestaurant.get(dish.restaurant_id);
 
-        if (current === undefined || dish.prep_minutes < current) {
+        const prepMinutes = dish.prep_minutes ?? 0;
+        if (current === undefined || prepMinutes < current) {
           prepTimeByRestaurant.set(
             dish.restaurant_id,
-            dish.prep_minutes
+            prepMinutes
           );
         }
       }

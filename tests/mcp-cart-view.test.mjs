@@ -1,11 +1,17 @@
+import { register } from "node:module";
+register("./helpers/ts-resolve.mjs", import.meta.url);
+
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCartView, collectCartRows } from "../lib/mcp/cart-view.ts";
 import { getSafeRemovalArgs, isTestCreatedItem, isUnmodifiedTestItem } from "../scripts/mcp-smoke-safety.mjs";
+
+const { buildCartView, collectCartRows } = await import("../lib/mcp/cart-view.ts");
+const { buildCartResponse } = await import("../lib/commerce/cart-read.ts");
+const { collectCartRows: collectApiCartRows } = await import("../lib/commerce/cart-pagination.ts");
 
 test("cart pagination and aggregation include all rows beyond the first 100", async () => {
   const rows = Array.from({ length: 137 }, (_, i) => ({
-    id: `item-${i}`,
+    id: `item-${String(i).padStart(3, "0")}`,
     dish_id: `dish-${i}`,
     quantity: (i % 3) + 1,
     dishes: { id: `dish-${i}`, name: `Dish ${i}`, price: 10, restaurant_id: "R001", veg_type: "veg", rating: 4 },
@@ -18,10 +24,44 @@ test("cart pagination and aggregation include all rows beyond the first 100", as
     return { rows: page, error: null };
   }, 100);
   const result = buildCartView("cart-a", allRows);
-  assert.deepEqual(requestedCursors, [null, "item-99"]);
+  assert.deepEqual(requestedCursors, [null, "item-099"]);
   assert.equal(result.items.length, 137);
   assert.equal(result.itemCount, rows.reduce((sum, row) => sum + row.quantity, 0));
   assert.equal(result.subtotal, rows.reduce((sum, row) => sum + row.quantity * 10, 0));
+});
+
+test("REST cart pagination and totals include rows beyond Supabase's first page", async () => {
+  const rows = Array.from({ length: 137 }, (_, index) => ({
+    id: `item-${String(index).padStart(3, "0")}`,
+    dish_id: `D${String(index).padStart(4, "0")}`,
+    quantity: 1 + (index % 2),
+  }));
+  const cursors = [];
+  const allItems = await collectApiCartRows(async (cursor, pageSize) => {
+    cursors.push(cursor);
+    const start = cursor === null ? 0 : rows.findIndex((row) => row.id === cursor) + 1;
+    return { rows: rows.slice(start, start + pageSize), error: null };
+  });
+  const dishes = new Map(rows.map((row) => [row.dish_id, {
+    id: row.dish_id,
+    name: `Dish ${row.dish_id}`,
+    restaurant_id: "R001",
+    price: 10,
+    veg_type: "veg",
+    rating: 4,
+  }]));
+  const result = buildCartResponse("cart-1", allItems, dishes);
+  assert.deepEqual(cursors, [null, "item-099"]);
+  assert.equal(result.items.length, 137);
+  assert.equal(result.itemCount, rows.reduce((sum, row) => sum + row.quantity, 0));
+  assert.equal(result.subtotal, rows.reduce((sum, row) => sum + row.quantity * 10, 0));
+});
+
+test("REST cart response rejects a missing dish instead of returning partial totals", () => {
+  assert.throws(
+    () => buildCartResponse("cart-1", [{ id: "item-1", dish_id: "D0001", quantity: 1 }], new Map()),
+    /invalid or unavailable/,
+  );
 });
 
 test("cart aggregation rejects a missing dish rather than returning partial totals", () => {

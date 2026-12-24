@@ -1,6 +1,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { collectKeysetRows } from "@/lib/mcp/restaurant-search";
+import { filterDishesForProfile, normalizeAllergens } from "@/lib/ai/constraints";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -13,6 +15,14 @@ export async function GET(
   try {
     const { id } = await context.params;
     const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    let profile: { diet: string; allergens: string[] } | null = null;
+    if (user) {
+      const { data, error } = await supabase.from("profiles").select("diet,allergens").eq("id", user.id).maybeSingle();
+      if (error) throw error;
+      if (data) profile = { diet: data.diet ?? "veg", allergens: normalizeAllergens(data.allergens) };
+    }
     const params = request.nextUrl.searchParams;
 
     const vegType = params.get("vegType")?.toLowerCase();
@@ -93,44 +103,21 @@ export async function GET(
       );
     }
 
-    let query = supabase
-      .from("dishes")
-      .select("*")
-      .eq("restaurant_id", id)
-      .order("rating", { ascending: false });
-
-    if (vegType) {
-      query = query.eq("veg_type", vegType);
-    }
-
-    if (jainFriendly !== null) {
-      query = query.eq(
-        "jain_friendly",
-        jainFriendly.toLowerCase() === "true"
-      );
-    }
-
-    if (search) {
-      query = query.ilike("name", `%${search}%`);
-    }
-
-    if (maxPrice !== null) {
-      query = query.lte("price", maxPrice);
-    }
-
-    if (maxSpice !== null) {
-      query = query.lte("spice_level", maxSpice);
-    }
-
-    if (minRating !== null) {
-      query = query.gte("rating", minRating);
-    }
-
-    const { data: dishes, error } = await query;
-
-    if (error) {
-      throw error;
-    }
+    const dishRows = await collectKeysetRows(async (cursor, pageSize) => {
+      let query = supabase.from("dishes").select("*").eq("restaurant_id", id).order("id", { ascending: true }).limit(pageSize);
+      if (cursor !== null) query = query.gt("id", cursor);
+      if (vegType) query = query.eq("veg_type", vegType);
+      if (jainFriendly !== null) query = query.eq("jain_friendly", jainFriendly.toLowerCase() === "true");
+      if (search) query = query.ilike("name", `%${search}%`);
+      if (maxPrice !== null) query = query.lte("price", maxPrice);
+      if (maxSpice !== null) query = query.lte("spice_level", maxSpice);
+      if (minRating !== null) query = query.gte("rating", minRating);
+      const { data, error } = await query;
+      return { rows: data ?? [], error };
+    });
+    const compatibleRows = profile ? filterDishesForProfile(dishRows, profile, maxPrice ?? undefined) : dishRows;
+    const dishes = compatibleRows
+      .sort((left, right) => (right.rating ?? -1) - (left.rating ?? -1) || left.id.localeCompare(right.id));
 
     return NextResponse.json({
       restaurant,

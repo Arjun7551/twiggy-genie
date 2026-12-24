@@ -1,26 +1,66 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --ivory: #F7F3EA;
+  --surface: #FFFFFF;
+  --saffron: #E6A23C;
+  --terracotta: #E56B55;
+  --forest: #173C35;
+  --sage: #D9E7D5;
+  --font-display-stack: "Fraunces", "Iowan Old Style", "Georgia", serif;
+  --font-sans-stack: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono-stack: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-ivory: var(--ivory);
+  --color-surface: var(--surface);
+  --color-saffron: var(--saffron);
+  --color-terracotta: var(--terracotta);
+  --color-forest: var(--forest);
+  --color-sage: var(--sage);
+  --font-display: var(--font-display-stack);
+  --font-sans: var(--font-sans-stack);
+  --font-mono: var(--font-mono-stack);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--ivory);
+  color: var(--forest);
+  font-family: var(--font-sans-stack);
+}
+
+@keyframes genieFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes genieFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.genie-enter {
+  animation: genieFadeUp 200ms ease-out both;
+}
+
+.genie-float {
+  animation: genieFloat 3.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .genie-enter,
+  .genie-float {
+    animation: none;
+  }
 }

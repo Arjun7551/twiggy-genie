@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CommerceError } from "@/lib/commerce/errors";
 import { createClient } from "@/lib/supabase/server";
+import { addDishToUserCart, CommerceError } from "@/lib/mcp/commerce";
 
 function rpcStatus(message: string, fallback = 500) {
   if (/Authentication required/i.test(message)) return 401;
   if (/required|quantity|valid/i.test(message)) return 400;
   if (/not found/i.test(message)) return 404;
-  if (/closed|another restaurant|changed/i.test(message)) return 409;
+  if (/closed|another restaurant|changed|dietary|allergen|budget/i.test(message)) return 409;
   return fallback;
 }
 
@@ -31,8 +31,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Valid dishId and quantity (1-20) are required." }, { status: 400 });
     }
 
-    const { data, error } = await supabase.rpc("add_cart_item", { p_dish_id: dishId.trim(), p_quantity: quantity });
-    if (error) return NextResponse.json({ error: error.message }, { status: rpcStatus(error.message) });
+    let data;
+    try {
+      data = await addDishToUserCart(supabase, user.id, dishId.trim(), quantity);
+    } catch (error) {
+      if (error instanceof CommerceError) return NextResponse.json({ error: error.message }, { status: error.status });
+      throw error;
+    }
     return NextResponse.json({
       message: data.message,
       cartId: data.cartId,

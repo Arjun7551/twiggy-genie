@@ -1,12 +1,11 @@
-
 import { Suspense } from "react";
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
+import { isProfileComplete } from "@/lib/auth/profile-completion";
 import { createClient } from "@/lib/supabase/server";
 import ProfileForm from "./profile-form";
 
 async function ProfileContent() {
-  // Defer request-specific work until an actual request.
   await io();
 
   const supabase = await createClient();
@@ -27,7 +26,7 @@ async function ProfileContent() {
 
   if (error || !profile) {
     return (
-      <main className="min-h-screen p-8 text-center">
+      <main className="flex min-h-screen items-center justify-center bg-ivory p-8 text-center text-forest">
         <p>Could not load your profile. Please try again.</p>
       </main>
     );
@@ -37,6 +36,7 @@ async function ProfileContent() {
     <ProfileForm
       profile={profile}
       email={user.email ?? ""}
+      isComplete={isProfileComplete(profile)}
     />
   );
 }
@@ -45,7 +45,7 @@ export default function ProfilePage() {
   return (
     <Suspense
       fallback={
-        <main className="min-h-screen flex items-center justify-center">
+        <main className="flex min-h-screen items-center justify-center bg-ivory text-sm font-medium text-forest">
           Loading your profile...
         </main>
       }
