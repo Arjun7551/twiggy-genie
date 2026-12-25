@@ -199,14 +199,14 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
     }
   }
 
-  async function handleConfirmOrder(confirmationId: string) {
+  async function handleConfirmOrder(confirmationId: string, highValueConfirmationId: string | null) {
     setPlacingOrder(true);
     setPlaceError(null);
     try {
       const res = await fetch("/api/orders/place", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmationId }),
+        body: JSON.stringify({ confirmationId, highValueConfirmationId }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -329,7 +329,7 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
           onAddDish={handleAddDish}
           onCartUpdated={() => void refreshCart()}
           onPreviewReceived={(p) => setPreview(p)}
-          onConfirmOrder={(id) => void handleConfirmOrder(id)}
+          onConfirmOrder={(id, confirmedId) => void handleConfirmOrder(id, confirmedId)}
         />
 
         <div className="hidden lg:sticky lg:top-20 lg:block lg:h-[calc(100vh-108px)]">
@@ -350,7 +350,7 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
             onRemoveItem={(id) => void handleRemoveItem(id)}
             onRequestPreview={() => void handleRequestPreview()}
             onRefreshCart={() => void refreshCart()}
-            onConfirmOrder={(id) => void handleConfirmOrder(id)}
+            onConfirmOrder={(id, confirmedId) => void handleConfirmOrder(id, confirmedId)}
             onDismissPreview={() => setPreview(null)}
             onRefreshOrder={(id) => void handleRefreshOrder(id)}
             onCancelOrder={(id) => void handleCancelOrder(id)}
@@ -384,7 +384,7 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
               onRemoveItem={(id) => void handleRemoveItem(id)}
               onRequestPreview={() => void handleRequestPreview()}
               onRefreshCart={() => void refreshCart()}
-              onConfirmOrder={(id) => void handleConfirmOrder(id)}
+              onConfirmOrder={(id, confirmedId) => void handleConfirmOrder(id, confirmedId)}
               onDismissPreview={() => setPreview(null)}
               onRefreshOrder={(id) => void handleRefreshOrder(id)}
               onCancelOrder={(id) => void handleCancelOrder(id)}

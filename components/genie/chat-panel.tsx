@@ -78,7 +78,7 @@ export function ChatPanel({
   onAddDish: (dish: DishCardData) => Promise<void>;
   onCartUpdated: () => void;
   onPreviewReceived: (preview: OrderPreviewData) => void;
-  onConfirmOrder: (confirmationId: string) => void;
+  onConfirmOrder: (confirmationId: string, highValueConfirmationId: string | null) => void;
 }) {
   const [messages, setMessages] = useState<ChatUiMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);

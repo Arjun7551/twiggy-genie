@@ -124,9 +124,13 @@ export function registerMcpTools(server: McpServer, context: McpAuthContext) {
     return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
   });
 
-  server.registerTool("place_order", { description: "Place an order using a valid, unused preview confirmation ID.", inputSchema: placeOrderInput, outputSchema: placeOrderOutput }, async ({ confirmationId }) => {
-    const { data, error } = await supabase.rpc("place_order_from_preview", { p_confirmation_id: confirmationId });
+  server.registerTool("place_order", { description: "Place an order using a valid, unused preview confirmation ID. For totals above ₹2,000, explicitly set highValueConfirmationId to that same ID after the user confirms the amount.", inputSchema: placeOrderInput, outputSchema: placeOrderOutput }, async ({ confirmationId, highValueConfirmationId }) => {
+    const { data, error } = await supabase.rpc("place_order_from_preview_confirmed", { p_confirmation_id: confirmationId, p_high_value_confirmation_id: highValueConfirmationId });
     if (error) {
+      if (/High-value order requires explicit confirmation/i.test(error.message)) {
+        const result = { success: false, message: "This order exceeds ₹2,000 and requires explicit confirmation of the amount." };
+        return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
+      }
       const message = /expired|already been used|invalid confirmation|no longer active|stale|changed|no longer available/i.test(error.message) ? "Confirmation is invalid, expired, already used, or the cart or preview has changed." : "Order placement failed.";
       return { content: [{ type: "text", text: JSON.stringify({ success: false, message }) }], structuredContent: { success: false, message } };
     }

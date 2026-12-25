@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { requiresHighValueConfirmation } from "@/lib/commerce/high-value-confirmation";
 import {
   CheckCircleIcon,
   ClockIcon,
@@ -192,13 +193,14 @@ export function OrderPreviewCard({
   error,
 }: {
   preview: OrderPreviewData;
-  onConfirm: (confirmationId: string) => void;
+  onConfirm: (confirmationId: string, highValueConfirmationId: string | null) => void;
   onDismiss?: () => void;
   placing: boolean;
   error?: string | null;
 }) {
-  const requiresHighValueAck = Number(preview.totalAmount) > 2000;
-  const [highValueAck, setHighValueAck] = useState(false);
+  const requiresHighValueAck = requiresHighValueConfirmation(Number(preview.totalAmount));
+  const [acknowledgedConfirmationId, setAcknowledgedConfirmationId] = useState<string | null>(null);
+  const highValueAck = acknowledgedConfirmationId === preview.confirmationId;
 
   return (
     <div className="genie-enter overflow-hidden rounded-2xl border border-terracotta/40 bg-surface shadow-md">
@@ -269,7 +271,7 @@ export function OrderPreviewCard({
             <input
               type="checkbox"
               checked={highValueAck}
-              onChange={(e) => setHighValueAck(e.target.checked)}
+              onChange={(e) => setAcknowledgedConfirmationId(e.target.checked ? preview.confirmationId : null)}
               className="mt-0.5 h-4 w-4 accent-terracotta"
             />
             <span>
@@ -292,7 +294,7 @@ export function OrderPreviewCard({
           <button
             type="button"
             disabled={placing || (requiresHighValueAck && !highValueAck)}
-            onClick={() => onConfirm(preview.confirmationId)}
+            onClick={() => onConfirm(preview.confirmationId, highValueAck ? preview.confirmationId : null)}
             className="flex-1 rounded-xl bg-saffron py-2.5 text-xs font-bold text-forest shadow-sm transition-transform hover:brightness-95 active:scale-[0.98] disabled:opacity-50"
           >
             {placing ? "Placing Order..." : "Confirm & Place Order"}

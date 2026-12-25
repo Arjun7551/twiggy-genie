@@ -50,7 +50,7 @@ export function CartPanel({
   onRemoveItem: (cartItemId: string) => void;
   onRequestPreview: () => void;
   onRefreshCart: () => void;
-  onConfirmOrder: (confirmationId: string) => void;
+  onConfirmOrder: (confirmationId: string, highValueConfirmationId: string | null) => void;
   onDismissPreview: () => void;
   onRefreshOrder: (orderId: string) => void;
   onCancelOrder: (orderId: string) => void;

@@ -33,7 +33,7 @@ export const viewCartOutput = z.object({ cartId: z.string().uuid().nullable(), i
 
 export const previewOrderInput = {};
 export const previewOrderOutput = z.object({ message: z.string(), confirmationId: z.string().uuid(), expiresAt: z.string(), restaurant: z.string(), items: z.array(z.record(z.string(), z.unknown())), subtotal: z.number(), deliveryFee: z.number(), totalAmount: z.number(), deliveryAddress: z.string(), city: z.string(), distanceKm: z.number(), prepMinutes: z.number(), travelMinutes: z.number(), etaMinutes: z.number() });
-export const placeOrderInput = { confirmationId: z.string().uuid() };
+export const placeOrderInput = { confirmationId: z.string().uuid(), highValueConfirmationId: z.string().uuid().nullable().optional().default(null) };
 export const placeOrderOutput = z.object({ success: z.boolean(), message: z.string(), orderId: z.string().uuid().optional(), status: z.string().optional(), totalAmount: z.number().nonnegative().optional() });
 export const trackOrderInput = { orderId: z.string().uuid() };
 export const trackOrderOutput = z.object({ found: z.boolean(), order: z.record(z.string(), z.unknown()).nullable() });

@@ -56,6 +56,29 @@ $function$;
 ALTER FUNCTION public.profile_diet_allows_dish(text, text, boolean) OWNER TO postgres;
 REVOKE ALL PRIVILEGES ON FUNCTION public.profile_diet_allows_dish(text, text, boolean) FROM PUBLIC, anon, authenticated, service_role, authenticator;
 
+-- Match JavaScript String.trim().toLowerCase() for allergen values. Keep
+-- unknown labels intact after normalization so they still participate in an
+-- exact comparison instead of being silently discarded.
+CREATE OR REPLACE FUNCTION public.normalize_commerce_allergen(p_value text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = pg_catalog
+AS $function$
+  SELECT pg_catalog.lower(
+    pg_catalog.regexp_replace(
+      COALESCE(p_value, ''),
+      U&'^[\0009\000A\000B\000C\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+|[\0009\000A\000B\000C\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+$',
+      '',
+      'g'
+    )
+  );
+$function$;
+
+ALTER FUNCTION public.normalize_commerce_allergen(text) OWNER TO postgres;
+REVOKE ALL PRIVILEGES ON FUNCTION public.normalize_commerce_allergen(text) FROM PUBLIC, anon, authenticated, service_role, authenticator;
+
 CREATE OR REPLACE FUNCTION public.add_cart_item(
   p_dish_id text,
   p_quantity integer
@@ -169,8 +192,8 @@ BEGIN
     SELECT 1
     FROM pg_catalog.unnest(COALESCE(v_dish.allergens, '{}'::text[])) AS da(val)
     JOIN pg_catalog.unnest(COALESCE(v_profile.allergens, '{}'::text[])) AS ua(val)
-      ON pg_catalog.lower(pg_catalog.btrim(da.val)) = pg_catalog.lower(pg_catalog.btrim(ua.val))
-    WHERE pg_catalog.btrim(da.val) <> ''
+      ON public.normalize_commerce_allergen(da.val) = public.normalize_commerce_allergen(ua.val)
+    WHERE public.normalize_commerce_allergen(da.val) <> ''
   ) THEN
     RAISE EXCEPTION 'This dish contains an allergen listed in your profile.' USING ERRCODE = 'P0001';
   END IF;
@@ -335,8 +358,8 @@ BEGIN
     SELECT 1
     FROM pg_catalog.unnest(COALESCE(v_dish.allergens, '{}'::text[])) AS da(val)
     JOIN pg_catalog.unnest(COALESCE(v_profile.allergens, '{}'::text[])) AS ua(val)
-      ON pg_catalog.lower(pg_catalog.btrim(da.val)) = pg_catalog.lower(pg_catalog.btrim(ua.val))
-    WHERE pg_catalog.btrim(da.val) <> ''
+      ON public.normalize_commerce_allergen(da.val) = public.normalize_commerce_allergen(ua.val)
+    WHERE public.normalize_commerce_allergen(da.val) <> ''
   ) THEN
     RAISE EXCEPTION 'This dish contains an allergen listed in your profile.' USING ERRCODE = 'P0001';
   END IF;
@@ -463,8 +486,8 @@ BEGIN
     CROSS JOIN LATERAL pg_catalog.unnest(COALESCE(d.allergens, '{}'::text[])) AS da(value)
     CROSS JOIN LATERAL pg_catalog.unnest(COALESCE(v_profile.allergens, '{}'::text[])) AS ua(value)
     WHERE ci.cart_id = v_cart_id
-      AND pg_catalog.btrim(da.value) <> ''
-      AND pg_catalog.lower(pg_catalog.btrim(da.value)) = pg_catalog.lower(pg_catalog.btrim(ua.value))
+      AND public.normalize_commerce_allergen(da.value) <> ''
+      AND public.normalize_commerce_allergen(da.value) = public.normalize_commerce_allergen(ua.value)
   ) THEN
     RAISE EXCEPTION 'Cart contains an allergen listed in your profile.' USING ERRCODE = 'P0001';
   END IF;

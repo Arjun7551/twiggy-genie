@@ -22,6 +22,18 @@ export async function POST(request: NextRequest) {
     // 2. Read confirmation ID
     const body = await request.json().catch(() => null);
     const confirmationId = body?.confirmationId;
+    const highValueConfirmationId = body?.highValueConfirmationId ?? null;
+
+    if (
+      highValueConfirmationId !== null &&
+      (typeof highValueConfirmationId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(highValueConfirmationId))
+    ) {
+      return NextResponse.json(
+        { error: "High-value confirmation must match an order preview ID." },
+        { status: 400 }
+      );
+    }
 
     if (
       typeof confirmationId !== "string" ||
@@ -37,9 +49,10 @@ export async function POST(request: NextRequest) {
 
     // 3. Place order atomically through PostgreSQL
     const { data, error } = await supabase.rpc(
-      "place_order_from_preview",
+      "place_order_from_preview_confirmed",
       {
         p_confirmation_id: confirmationId,
+        p_high_value_confirmation_id: highValueConfirmationId,
       }
     );
 
@@ -55,7 +68,8 @@ export async function POST(request: NextRequest) {
         message.includes("no longer active") ||
         message.includes("stale") ||
         message.includes("changed") ||
-        message.includes("no longer available")
+        message.includes("no longer available") ||
+        message.includes("High-value order requires explicit confirmation")
       ) {
         return NextResponse.json(
           { error: message },
