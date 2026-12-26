@@ -4,14 +4,14 @@
 
 ```mermaid
 flowchart LR
-  Browser["Browser (React 19 / Next.js UI)"] -->|Cookie Auth| NextApp["Next.js 16 App Router"]
-  NextApp -->|SSR & REST| Supabase["Supabase Auth + PostgreSQL (RLS + RPCs)"]
-  NextApp -->|POST /api/chat (NDJSON)| ChatOrch["Chat Orchestrator (lib/ai/)"]
-  ChatOrch -->|Function Calling Stream| Gemini["Gemini Developer API (gemini-3.5-flash-lite)"]
-  ChatOrch -->|Bearer JWT + Streamable HTTP| MCP["Remote MCP Server (/mcp)"]
-  MCP -->|User-Scoped Client| Supabase
-  NextApp -->|Geocoding & Routes| Maps["Google Maps APIs"]
-  EvalRunner["Evaluation Client"] -->|POST /api/eval/token| NextApp
+  Browser["Browser UI"] -->|Cookie Auth| NextApp["Next.js App Router"]
+  NextApp -->|SSR and REST| Supabase["Supabase Auth and PostgreSQL"]
+  NextApp -->|Chat API| ChatOrch["Chat Orchestrator"]
+  ChatOrch -->|Function Calling| Gemini["Gemini Developer API"]
+  ChatOrch -->|Bearer JWT and HTTP| MCP["Remote MCP Server"]
+  MCP -->|User Scoped Client| Supabase
+  NextApp -->|Geocoding and Routes| Maps["Google Maps APIs"]
+  EvalRunner["Evaluation Client"] -->|Eval Token API| NextApp
 ```
 
 ---
