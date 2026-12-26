@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CartPanel } from "./cart-panel";
 import { ChatPanel } from "./chat-panel";
 import {
@@ -23,7 +23,13 @@ import type {
 
 const EMPTY_CART: CartData = { items: [], itemCount: 0, subtotal: 0 };
 
-export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
+export function GenieWorkspace({
+  profile,
+  initialActiveOrders = [],
+}: {
+  profile: UserProfileSummary;
+  initialActiveOrders?: ActiveOrderData[];
+}) {
   const [cart, setCart] = useState<CartData>(EMPTY_CART);
   const [cartLoading, setCartLoading] = useState(true);
   const [cartError, setCartError] = useState<string | null>(null);
@@ -36,9 +42,10 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
   const [placingOrder, setPlacingOrder] = useState(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
 
-  const [activeOrder, setActiveOrder] = useState<ActiveOrderData | null>(null);
+  const [orders, setOrders] = useState<ActiveOrderData[]>(initialActiveOrders);
   const [orderLoading, setOrderLoading] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
+  const orderReqSeqRef = useRef<Record<string, number>>({});
 
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
@@ -178,7 +185,21 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
     }
   }
 
+  function upsertOrder(updated: ActiveOrderData) {
+    setOrders((prev) => {
+      const exists = prev.some((o) => o.id === updated.id);
+      if (!exists) return [updated, ...prev];
+      return prev.map((o) => (o.id === updated.id ? updated : o));
+    });
+  }
+
+  function handleDismissOrder(orderId: string) {
+    setOrders((prev) => prev.filter((o) => o.id !== orderId));
+  }
+
   async function handleRefreshOrder(orderId: string) {
+    const seq = (orderReqSeqRef.current[orderId] ?? 0) + 1;
+    orderReqSeqRef.current[orderId] = seq;
     setOrderLoading(true);
     setOrderError(null);
     try {
@@ -189,13 +210,17 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
       if (!res.ok) {
         throw new Error(data.error || "Could not load order status.");
       }
-      setActiveOrder(data.order as ActiveOrderData);
+      if (orderReqSeqRef.current[orderId] !== seq) return;
+      upsertOrder(data.order as ActiveOrderData);
     } catch (err) {
+      if (orderReqSeqRef.current[orderId] !== seq) return;
       setOrderError(
         err instanceof Error ? err.message : "Could not load order status.",
       );
     } finally {
-      setOrderLoading(false);
+      if (orderReqSeqRef.current[orderId] === seq) {
+        setOrderLoading(false);
+      }
     }
   }
 
@@ -343,7 +368,7 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
             previewError={previewError}
             placingOrder={placingOrder}
             placeError={placeError}
-            activeOrder={activeOrder}
+            orders={orders}
             orderLoading={orderLoading}
             orderError={orderError}
             onUpdateQty={(id, qty) => void handleUpdateQty(id, qty)}
@@ -354,6 +379,7 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
             onDismissPreview={() => setPreview(null)}
             onRefreshOrder={(id) => void handleRefreshOrder(id)}
             onCancelOrder={(id) => void handleCancelOrder(id)}
+            onDismissOrder={handleDismissOrder}
           />
         </div>
       </main>
@@ -377,7 +403,7 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
               previewError={previewError}
               placingOrder={placingOrder}
               placeError={placeError}
-              activeOrder={activeOrder}
+              orders={orders}
               orderLoading={orderLoading}
               orderError={orderError}
               onUpdateQty={(id, qty) => void handleUpdateQty(id, qty)}
@@ -388,6 +414,7 @@ export function GenieWorkspace({ profile }: { profile: UserProfileSummary }) {
               onDismissPreview={() => setPreview(null)}
               onRefreshOrder={(id) => void handleRefreshOrder(id)}
               onCancelOrder={(id) => void handleCancelOrder(id)}
+              onDismissOrder={handleDismissOrder}
               onCloseMobile={() => setMobileCartOpen(false)}
             />
           </div>

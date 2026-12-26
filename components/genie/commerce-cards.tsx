@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { getOrderTimelineState } from "@/lib/commerce/order-ui";
 import { requiresHighValueConfirmation } from "@/lib/commerce/high-value-confirmation";
 import {
   CheckCircleIcon,
@@ -315,24 +316,28 @@ export function OrderPreviewCard({
   );
 }
 
-const ORDER_STEPS = ["placed", "confirmed", "preparing", "out_for_delivery", "delivered"];
-
 export function OrderTrackerCard({
   order,
   onRefresh,
   onCancel,
+  onDismiss,
   loading,
   error,
 }: {
   order: ActiveOrderData;
   onRefresh: (orderId: string) => void;
   onCancel: (orderId: string) => void;
+  onDismiss?: (orderId: string) => void;
   loading: boolean;
   error?: string | null;
 }) {
-  const isCancelled = order.status === "cancelled";
-  const isDelivered = order.status === "delivered";
-  const currentIdx = ORDER_STEPS.indexOf(order.status);
+  const {
+    activeIndex,
+    isCancelled,
+    isDelivered,
+    badgeLabel,
+    stages,
+  } = getOrderTimelineState(order.status);
 
   return (
     <div className="genie-enter overflow-hidden rounded-2xl border border-forest/15 bg-surface shadow-md">
@@ -347,7 +352,11 @@ export function OrderTrackerCard({
           {!isCancelled && <MirchiJin mood="celebrate" size="sm" />}
           <div>
             <p className="font-mono text-[10px] font-bold uppercase tracking-wider">
-              {isCancelled ? "Order Cancelled" : "Live Order"}
+              {isCancelled
+                ? "Order Cancelled"
+                : isDelivered
+                  ? "Order Delivered"
+                  : "Live Order"}
             </p>
             <h3 className="font-display text-sm font-bold">
               {order.restaurants?.name || "Your Order"}
@@ -362,24 +371,30 @@ export function OrderTrackerCard({
       <div className="space-y-3 p-4 text-xs text-forest">
         <div className="flex items-center justify-between font-mono text-[11px] text-forest/75">
           <span>ID: {order.id.slice(0, 8)}...</span>
-          <span className="rounded-full bg-ivory px-2 py-0.5 font-semibold capitalize text-forest">
-            {order.status.replace(/_/g, " ")}
+          <span className="rounded-full bg-ivory px-2 py-0.5 font-semibold text-forest">
+            {badgeLabel}
           </span>
         </div>
 
         {!isCancelled && (
           <div className="grid grid-cols-5 gap-1 pt-1" aria-label="Order progress">
-            {ORDER_STEPS.map((step, idx) => {
-              const active = idx <= currentIdx;
+            {stages.map((stage, idx) => {
+              const active = activeIndex >= 0 && idx <= activeIndex;
               return (
-                <div key={step} className="flex flex-col items-center gap-1">
+                <div key={stage.status} className="flex flex-col items-center gap-1">
                   <div
+                    data-stage={stage.status}
+                    data-active={active ? "true" : "false"}
                     className={`h-1.5 w-full rounded-full ${
                       active ? "bg-terracotta" : "bg-forest/15"
                     }`}
                   />
-                  <span className="text-[9px] capitalize text-forest/70">
-                    {step.split("_")[0]}
+                  <span
+                    className={`text-[9px] ${
+                      active ? "font-semibold text-forest" : "text-forest/65"
+                    }`}
+                  >
+                    {stage.label}
                   </span>
                 </div>
               );
@@ -397,15 +412,17 @@ export function OrderTrackerCard({
         )}
 
         <div className="flex items-center gap-2 pt-1">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => onRefresh(order.id)}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-forest/20 bg-ivory py-2 text-xs font-semibold text-forest hover:bg-sage/40 disabled:opacity-50"
-          >
-            <RefreshIcon size={13} />
-            <span>{loading ? "Updating..." : "Refresh Status"}</span>
-          </button>
+          {!isCancelled && !isDelivered && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => onRefresh(order.id)}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-forest/20 bg-ivory py-2 text-xs font-semibold text-forest hover:bg-sage/40 disabled:opacity-50"
+            >
+              <RefreshIcon size={13} />
+              <span>{loading ? "Updating..." : "Refresh Status"}</span>
+            </button>
+          )}
 
           {!isCancelled && !isDelivered && (
             <button
@@ -415,6 +432,16 @@ export function OrderTrackerCard({
               className="rounded-xl border border-terracotta/40 bg-terracotta/10 px-3 py-2 text-xs font-semibold text-terracotta hover:bg-terracotta/20 disabled:opacity-50"
             >
               Cancel
+            </button>
+          )}
+
+          {(isCancelled || isDelivered) && onDismiss && (
+            <button
+              type="button"
+              onClick={() => onDismiss(order.id)}
+              className="flex-1 rounded-xl border border-forest/20 bg-ivory py-2 text-xs font-semibold text-forest hover:bg-sage/40"
+            >
+              Dismiss
             </button>
           )}
         </div>

@@ -5,6 +5,7 @@ import { GenieWorkspace } from "@/components/genie/genie-workspace";
 import type { UserProfileSummary } from "@/components/genie/types";
 import { normalizeAllergens } from "@/lib/ai/constraints";
 import { isProfileComplete } from "@/lib/auth/profile-completion";
+import { loadUserActiveOrders } from "@/lib/commerce/active-orders";
 import { createClient } from "@/lib/supabase/server";
 
 async function HomeContent() {
@@ -44,7 +45,15 @@ async function HomeContent() {
     hasAddress: Boolean(profileRow?.delivery_address?.trim()),
   };
 
-  return <GenieWorkspace key={user.id} profile={profile} />;
+  const initialActiveOrders = await loadUserActiveOrders(supabase, user.id);
+
+  return (
+    <GenieWorkspace
+      key={user.id}
+      profile={profile}
+      initialActiveOrders={initialActiveOrders}
+    />
+  );
 }
 
 export default function HomePage() {

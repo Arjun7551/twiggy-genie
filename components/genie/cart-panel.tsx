@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { getCartEmptyPresentation, isActiveOrderStatus } from "@/lib/commerce/order-ui";
 import { MinusIcon, PlusIcon, ShoppingBagIcon, TrashIcon } from "./icons";
 import { OrderPreviewCard, OrderTrackerCard } from "./commerce-cards";
 import { MirchiJin } from "./mirchi-jin";
@@ -21,7 +22,7 @@ export function CartPanel({
   previewError,
   placingOrder,
   placeError,
-  activeOrder,
+  orders,
   orderLoading,
   orderError,
   onUpdateQty,
@@ -32,6 +33,7 @@ export function CartPanel({
   onDismissPreview,
   onRefreshOrder,
   onCancelOrder,
+  onDismissOrder,
   onCloseMobile,
 }: {
   profile: UserProfileSummary;
@@ -43,7 +45,7 @@ export function CartPanel({
   previewError: string | null;
   placingOrder: boolean;
   placeError: string | null;
-  activeOrder: ActiveOrderData | null;
+  orders: ActiveOrderData[];
   orderLoading: boolean;
   orderError: string | null;
   onUpdateQty: (cartItemId: string, quantity: number) => void;
@@ -54,8 +56,16 @@ export function CartPanel({
   onDismissPreview: () => void;
   onRefreshOrder: (orderId: string) => void;
   onCancelOrder: (orderId: string) => void;
+  onDismissOrder: (orderId: string) => void;
   onCloseMobile?: () => void;
 }) {
+  const hasActiveOrder = orders.some((order) => isActiveOrderStatus(order.status));
+  const cartBodyState = getCartEmptyPresentation({
+    itemCount: cart.items.length,
+    hasActiveOrder,
+    cartLoading,
+    cartError,
+  });
   return (
     <aside
       aria-label="Your Kulhad Cart and Order Summary"
@@ -92,15 +102,17 @@ export function CartPanel({
 
       {/* Scrollable body */}
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        {activeOrder && (
+        {orders.map((order) => (
           <OrderTrackerCard
-            order={activeOrder}
+            key={order.id}
+            order={order}
             onRefresh={onRefreshOrder}
             onCancel={onCancelOrder}
+            onDismiss={onDismissOrder}
             loading={orderLoading}
             error={orderError}
           />
-        )}
+        ))}
 
         {preview && (
           <OrderPreviewCard
@@ -130,17 +142,17 @@ export function CartPanel({
           </p>
         )}
 
-        {cartLoading && cart.items.length === 0 ? (
+        {cartBodyState === "loading" ? (
           <p className="py-8 text-center text-xs font-medium text-forest/65" role="status">
             Checking your saved cart...
           </p>
-        ) : cartError && cart.items.length === 0 ? (
+        ) : cartBodyState === "error" ? (
           <div role="alert" className="py-8 text-center">
             <p className="text-xs font-semibold text-terracotta">{cartError}</p>
             <button type="button" onClick={onRefreshCart} className="mt-2 rounded-lg bg-saffron px-3 py-1.5 text-xs font-bold text-forest">Try again</button>
             {cartError?.includes("session expired") && <Link href="/login" className="ml-2 text-xs font-bold text-terracotta underline">Log in</Link>}
           </div>
-        ) : cart.items.length === 0 ? (
+        ) : cartBodyState === "active_order_only" ? null : cartBodyState === "empty_cart" ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <div className="relative mb-1 flex h-28 items-center justify-center">
               <span aria-hidden="true" className="absolute h-20 w-20 rounded-full bg-saffron/20 blur-2xl" />
