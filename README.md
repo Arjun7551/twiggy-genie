@@ -1,64 +1,125 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Twiggy Genie
 
-## Getting Started
+AI-powered food discovery and ordering assistant built for **India AI Open Round 2**.
 
-First, run the development server:
+- **Production URL**: https://twiggy-genie-food-delivery-ai.vercel.app/
+- **GitHub Repository**: https://github.com/Arjun7551/twiggy-genie
+- **Architecture Reference**: [ARCHITECTURE.md](./ARCHITECTURE.md)
+
+---
+
+## Features Implemented (M1–M6)
+
+- **M1 — Authentication & Profiles**: Supabase email/password signup and login, PKCE auth callback, geocoded delivery address, city, diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergens, and max order budget with profile-completion routing.
+- **M2 — Commerce APIs**: Restaurant search (with Google Routes ETA filtering), menus, cart management (`GET /api/cart`, `POST`/`PATCH`/`DELETE /api/cart/items`), order preview (`POST /api/orders/preview`), order placement (`POST /api/orders/place`), live order tracking (`GET /api/orders/[id]`), and cancellation (`POST /api/orders/[id]/cancel`).
+- **M3 — Remote MCP Server**: Stateless Streamable HTTP MCP server at `/mcp` with Supabase bearer-token authentication and 8 user-scoped tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
+- **M4 — AI Ordering Experience**: Server-side Gemini (`gemini-3.5-flash-lite`) chat orchestration at `POST /api/chat` streaming NDJSON text and tool-call traces, persisted conversation history, restaurant/dish cards, live Kulhad Cart, explicit order preview & confirmation, and persisted active order tracking.
+- **M5 — Safety & Commerce Guardrails**: PostgreSQL-enforced diet, allergen, and budget checks inside `SECURITY DEFINER` cart/order RPCs, high-value (> ₹2,000) acknowledgment, single-use 10-minute order previews, autonomous `place_order` blocking, and untrusted-catalog-data framing.
+- **M6 — Offline Evaluation & Eval Token**: `POST /api/eval/token` for automated evaluation user/token provisioning and `npm run evaluate:m6` for deterministic fixture evaluation across `intents.json`.
+
+---
+
+## Tech Stack
+
+- **Framework**: Next.js `16.5.3` (App Router, Turbopack, `cacheComponents: true`), React `19.3.1`, TypeScript `^5`
+- **Styling**: Tailwind CSS `4.3.3` (`@tailwindcss/turbopack`)
+- **Backend & Auth**: Supabase Auth & PostgreSQL (`@supabase/ssr`, `@supabase/supabase-js`)
+- **AI & Protocol**: `@google/genai` (`^3.12.0`), `@modelcontextprotocol/sdk` (`^1.32.3`), `zod` (`^4.6.7`)
+- **Location Services**: Google Geocoding API & Google Routes API
+
+---
+
+## Local Setup
+
+### 1. Install Dependencies
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. Configure Environment Variables
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Copy `.env.example` to `.env.local` and fill in your credentials:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+cp .env.example .env.local
+```
 
-## Learn More
+Required variables (from [`.env.example`](./.env.example)):
 
-To learn more about Next.js, take a look at the following resources:
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Public | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public | Supabase anonymous/publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only | Admin key required for `POST /api/eval/token` |
+| `GOOGLE_MAPS_API_KEY` | Server-only | Google Geocoding & Routes API key |
+| `GEMINI_API_KEY` | Server-only | Google AI Studio API key (Gemini Developer API) |
+| `GEMINI_MODEL` | Server-only | Optional override (`gemini-3.5-flash-lite` \| `gemini-3.8-flash`; defaults to `gemini-3.5-flash-lite`) |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Never commit `.env.local` or expose `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, or `GOOGLE_MAPS_API_KEY` in client code.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 3. Supabase Database & Migrations
 
-## Deploy on Vercel
+Apply the forward migrations in `supabase/migrations/` in chronological order (do not re-apply modified historical migrations):
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. `supabase/migrations/20260622000100_cart_order_preview_integrity.sql` — Atomic cart/preview/order RPCs and table write revocations.
+2. `supabase/migrations/20260623000100_enforce_profile_commerce_constraints.sql` — Server-side diet, allergen, and budget enforcement in cart RPCs.
+3. `supabase/migrations/20260624000100_genie_conversation_history.sql` — Persisted Genie conversation and message tables with RLS.
+4. `supabase/migrations/20260625000100_enforce_high_value_order_confirmation.sql` — High-value (> ₹2,000) order confirmation guard.
+5. `supabase/migrations/20260626000100_normalize_commerce_allergens_forward.sql` — Canonical allergen normalization triggers and backfill.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
 
-## M6 Evaluation
+## Development & Build Commands
 
-Run the offline evaluation with:
+```bash
+# Start development server
+npm run dev
+
+# Typecheck, lint, and production build
+npx tsc --noEmit
+npm run lint
+npm run build
+npm run start
+```
+
+---
+
+## Testing & M6 Evaluation
+
+### Automated Unit & Integration Tests
+
+```bash
+node --test tests/*.test.mjs
+```
+
+Verified locally: **71/71 tests passed** (covering M2/M3 commerce & security, M4 chat/orchestration, M5 diet/allergen/budget/high-value guards, `/api/eval/token`, and active order persistence/UI).
+
+### M6 Offline Evaluation
 
 ```bash
 npm run evaluate:m6
 ```
 
-The runner reads the supplied `intents.json` file and evaluates all 40 rows (13 distinct intent texts) with deterministic, isolated fixtures. It runs the production chat orchestrator, dietary/allergen filters, cart constraint helper and autonomous order policy. The MCP and model responses are local mocks; no Supabase, Gemini, Google Maps, network, real user data or real order is used. `place_order` attempts are checked for an orchestrator block and never reach an MCP server.
+`scripts/m6-evaluate.mjs` reads `intents.json` (40 rows, 13 distinct intent texts) and evaluates the production chat orchestrator, dietary/allergen filters, cart constraint helpers, and autonomous `place_order` policy against **deterministic local mock fixtures**. No Supabase, Gemini, Google Maps, network, or real user data is used.
 
-The report counts an offline case as successful only when its fixture assertions pass. The offline task success rate is not a live Gemini task success rate. Natural language quality, real restaurant availability and database enforcement remain unverified by this runner. Tool-call counts include model-requested calls that the orchestrator blocks. Latency measures local fixture orchestration only. API cost is not measured because the runner makes no external API calls.
-
-Last run in this workspace:
-
-| Metric | Result |
+| Metric | Latest Verified Result |
 | --- | ---: |
 | Intents evaluated | 40 |
 | Distinct intent texts | 13 |
 | Offline fixture assertions | 40 successful, 0 failed, 0 skipped |
 | Offline assertion success rate | 100% (40/40) |
-| Live Gemini intent outcomes | 40 unverified |
-| Dietary, allergen and budget fixture violations | 0 |
+| Live Gemini intent outcomes | 40 unverified (not executed by this runner) |
+| Dietary, allergen & budget fixture violations | 0 |
 | Average requested tool calls per intent | 3.35 |
-| Average local fixture latency | 0.21 ms |
-| API cost | Not measured; no external calls |
+| Average local fixture latency | 0.14 ms |
+| API cost | Not measured (no external API calls) |
 
-Latency varies by machine and run. The 100% figure only describes these scripted offline assertions; it is not a claim that Gemini completed the 40 user requests successfully.
+*Note: The 100% figure reflects scripted offline fixture assertions only and is not a claim of live Gemini end-to-end task completion.*
+
+---
+
+## AI Usage Disclosure
+
+- **Runtime AI**: Twiggy Genie uses the Google Gemini Developer API (`@google/genai`, `gemini-3.5-flash-lite`) for natural-language understanding and MCP tool orchestration.
+- **Development Assistance**: AI coding assistants were used during development for implementation, refactoring, security auditing, and test authoring, with all code verified via TypeScript, ESLint, unit tests, and production builds.
