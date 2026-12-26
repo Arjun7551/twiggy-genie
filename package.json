@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "evaluate:m6": "node scripts/m6-evaluate.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
