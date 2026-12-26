@@ -58,7 +58,7 @@ Last run in this workspace:
 | Live Gemini intent outcomes | 40 unverified |
 | Dietary, allergen and budget fixture violations | 0 |
 | Average requested tool calls per intent | 3.35 |
-| Average local fixture latency | 0.16 ms |
+| Average local fixture latency | 0.21 ms |
 | API cost | Not measured; no external calls |
 
 Latency varies by machine and run. The 100% figure only describes these scripted offline assertions; it is not a claim that Gemini completed the 40 user requests successfully.
