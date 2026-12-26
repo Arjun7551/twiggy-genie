@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { canonicalCityName } from "@/lib/ai/city-resolution";
 import { collectKeysetRows, sortRestaurantResults } from "@/lib/mcp/restaurant-search";
 import { filterDishesForProfile, normalizeAllergens } from "@/lib/ai/constraints";
 
@@ -18,7 +19,8 @@ export async function GET(request: NextRequest) {
       if (profileRow) profile = { diet: profileRow.diet ?? "veg", allergens: normalizeAllergens(profileRow.allergens), city: profileRow.city ?? null, delivery_lat: profileRow.delivery_lat, delivery_lng: profileRow.delivery_lng };
     }
 
-    const city = params.get("city")?.trim();
+    const rawCity = params.get("city")?.trim() ?? "";
+    const city = rawCity ? (canonicalCityName(rawCity) ?? rawCity) : "";
     const cuisine = params.get("cuisine")?.trim();
     const search = params.get("search")?.trim();
     const vegType = params.get("vegType")?.toLowerCase();
@@ -104,7 +106,8 @@ export async function GET(request: NextRequest) {
     }
 
     // 2. Fetch restaurants
-    const requestedCity = city || (user ? profile.city : null);
+    const profileCity = profile.city ? (canonicalCityName(profile.city) ?? profile.city) : null;
+    const requestedCity = city || (user ? profileCity : null);
     let filteredRestaurants = await collectKeysetRows(async (cursor, pageSize) => {
       let query = supabase.from("restaurants").select("*").order("id", { ascending: true }).limit(pageSize);
       if (cursor !== null) query = query.gt("id", cursor);

@@ -280,7 +280,13 @@ test("multi-turn clarification preserves history and iteration limit stops infin
     maxIterations: 2,
     mcpSession: {
       listAllowedTools: async () => [{ name: "search_restaurants" }],
-      callTool: async () => ({ content: [], structuredContent: { restaurants: [], count: 0 } }),
+      callTool: async () => ({
+        content: [],
+        structuredContent: {
+          restaurants: [{ id: "R1", name: "South Spice", city: "Bengaluru", cuisine: "South Indian", rating: 4, price_band: 2, is_open: true }],
+          count: 1,
+        },
+      }),
       close: async () => {},
     },
     ai: {

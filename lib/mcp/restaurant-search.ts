@@ -29,6 +29,52 @@ export async function collectKeysetRows<T extends KeysetRow>(
   }
 }
 
+const DEFAULT_RESTAURANT_ID_CHUNK = 80;
+
+export async function queryRestaurantsWithEligibleDishes<
+  TRestaurant extends { id: string },
+  TDish extends { id: string; restaurant_id?: string | null },
+>(params: {
+  fetchRestaurantPage: (
+    cursor: string | null,
+    pageSize: number,
+  ) => Promise<{ rows: TRestaurant[]; error: unknown | null }>;
+  fetchDishPage: (
+    restaurantIds: readonly string[],
+    cursor: string | null,
+    pageSize: number,
+  ) => Promise<{ rows: TDish[]; error: unknown | null }>;
+  isDishEligible: (dish: TDish) => boolean;
+  pageSize?: number;
+  idChunkSize?: number;
+}): Promise<TRestaurant[]> {
+  const pageSize = params.pageSize ?? 100;
+  const idChunkSize = params.idChunkSize ?? DEFAULT_RESTAURANT_ID_CHUNK;
+  if (!Number.isInteger(idChunkSize) || idChunkSize < 1) {
+    throw new Error("Invalid restaurant id chunk size.");
+  }
+
+  const restaurants = await collectKeysetRows(params.fetchRestaurantPage, pageSize);
+  if (restaurants.length === 0) return [];
+
+  const eligibleRestaurantIds = new Set<string>();
+  for (let index = 0; index < restaurants.length; index += idChunkSize) {
+    const restaurantIds = restaurants.slice(index, index + idChunkSize).map((row) => row.id);
+    const dishes = await collectKeysetRows(
+      (cursor, size) => params.fetchDishPage(restaurantIds, cursor, size),
+      pageSize,
+    );
+    for (const dish of dishes) {
+      if (!params.isDishEligible(dish)) continue;
+      if (typeof dish.restaurant_id === "string" && dish.restaurant_id) {
+        eligibleRestaurantIds.add(dish.restaurant_id);
+      }
+    }
+  }
+
+  return restaurants.filter((restaurant) => eligibleRestaurantIds.has(restaurant.id));
+}
+
 export function sortRestaurantResults<T extends { id: string; rating: number | null }>(rows: T[]): T[] {
   return [...rows].sort((left, right) => {
     if (left.rating === null && right.rating !== null) return -1;

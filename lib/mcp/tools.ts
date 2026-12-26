@@ -1,7 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { buildCartView, collectCartRows, type CartRow } from "@/lib/mcp/cart-view";
-import { collectKeysetRows, sortRestaurantResults } from "@/lib/mcp/restaurant-search";
+import { collectKeysetRows, queryRestaurantsWithEligibleDishes, sortRestaurantResults } from "@/lib/mcp/restaurant-search";
+import { canonicalCityName } from "@/lib/ai/city-resolution";
 import { createUserOrderPreview } from "@/lib/commerce/order-preview";
 import { addDishToUserCart } from "@/lib/mcp/commerce";
 import { filterDishesForProfile, normalizeAllergens } from "@/lib/ai/constraints";
@@ -21,43 +22,42 @@ export function registerMcpTools(server: McpServer, context: McpAuthContext) {
     return { diet: data.diet ?? "veg", allergens: normalizeAllergens(data.allergens), city: data.city ?? null };
   };
 
-  server.registerTool("search_restaurants", { description: "Search restaurants and return only places with dishes that match the authenticated user's diet and allergen restrictions. maxDishPrice is a per-item price ceiling.", inputSchema: searchRestaurantsInput, outputSchema: searchRestaurantsOutput }, async (input) => {
+  server.registerTool("search_restaurants", { description: "Search restaurants and return only places with dishes that match the authenticated user's diet and allergen restrictions. maxDishPrice is a per-item price ceiling. Pass the city the user named; an explicit city overrides the profile city.", inputSchema: searchRestaurantsInput, outputSchema: searchRestaurantsOutput }, async (input) => {
     const profile = await getProfileConstraints();
-    const city = input.city ?? profile.city ?? undefined;
-    const dishRows = await collectKeysetRows(async (cursor, pageSize) => {
-      let query = supabase.from("dishes").select("id,restaurant_id,veg_type,jain_friendly,allergens,price")
-        .order("id", { ascending: true }).limit(pageSize);
-      if (cursor !== null) query = query.gt("id", cursor);
-      if (profile.diet.trim().toLowerCase().replaceAll("-", "") === "veg" || profile.diet.trim().toLowerCase().replaceAll("-", "") === "jain") query = query.eq("veg_type", "veg");
-      if (profile.diet.trim().toLowerCase().replaceAll("-", "") === "eggetarian") query = query.in("veg_type", ["veg", "egg"]);
-      if (input.vegType) query = query.eq("veg_type", input.vegType);
-      if (input.maxDishPrice !== undefined) query = query.lte("price", input.maxDishPrice);
-      const { data, error } = await query;
-      return { rows: data ?? [], error };
-    });
-    const restaurantIds = [...new Set(filterDishesForProfile(dishRows, profile, input.maxDishPrice).map((dish) => dish.restaurant_id).filter((id): id is string => typeof id === "string"))];
-    if (!restaurantIds.length) {
-      const result = { restaurants: [], count: 0 };
-      return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
-    }
-
-    const restaurants = await collectKeysetRows(async (cursor, pageSize) => {
-      let query = supabase.from("restaurants")
-        .select("id,name,city,cuisine,rating,price_band,is_open")
-        .order("id", { ascending: true })
-        .limit(pageSize);
-      if (cursor !== null) query = query.gt("id", cursor);
-      if (city) query = query.ilike("city", city);
-      if (input.cuisine) query = query.ilike("cuisine", input.cuisine);
-      if (input.search) query = query.ilike("name", `%${input.search}%`);
-      query = query.in("id", restaurantIds);
-      if (input.minRating !== undefined) query = query.gte("rating", input.minRating);
-      if (input.maxPriceBand !== undefined) query = query.lte("price_band", input.maxPriceBand);
-      if (input.openOnly !== undefined) query = query.eq("is_open", input.openOnly);
-      const { data, error } = await query;
-      return { rows: data ?? [], error };
-    });
-    const result = { restaurants: sortRestaurantResults(restaurants), count: restaurants.length };
+    const explicitCity = input.city?.trim();
+    const fallbackCity = profile.city?.trim();
+    const city = explicitCity
+      ? (canonicalCityName(explicitCity) ?? explicitCity)
+      : fallbackCity
+        ? (canonicalCityName(fallbackCity) ?? fallbackCity)
+        : undefined;
+    const dietKey = profile.diet.trim().toLowerCase().replaceAll("-", "");
+    const restaurants = sortRestaurantResults(await queryRestaurantsWithEligibleDishes({
+      isDishEligible: (dish) => filterDishesForProfile([dish], profile, input.maxDishPrice).length === 1,
+      fetchRestaurantPage: async (cursor, pageSize) => {
+        let query = supabase.from("restaurants").select("id,name,city,cuisine,rating,price_band,is_open").order("id", { ascending: true }).limit(pageSize);
+        if (cursor !== null) query = query.gt("id", cursor);
+        if (city) query = query.ilike("city", city);
+        if (input.cuisine) query = query.ilike("cuisine", input.cuisine);
+        if (input.search) query = query.ilike("name", `%${input.search}%`);
+        if (input.minRating !== undefined) query = query.gte("rating", input.minRating);
+        if (input.maxPriceBand !== undefined) query = query.lte("price_band", input.maxPriceBand);
+        if (input.openOnly !== undefined) query = query.eq("is_open", input.openOnly);
+        const { data, error } = await query;
+        return { rows: data ?? [], error };
+      },
+      fetchDishPage: async (restaurantIds, cursor, pageSize) => {
+        let query = supabase.from("dishes").select("id,restaurant_id,veg_type,jain_friendly,allergens,price").in("restaurant_id", [...restaurantIds]).order("id", { ascending: true }).limit(pageSize);
+        if (cursor !== null) query = query.gt("id", cursor);
+        if (dietKey === "veg" || dietKey === "jain") query = query.eq("veg_type", "veg");
+        if (dietKey === "eggetarian") query = query.in("veg_type", ["veg", "egg"]);
+        if (input.vegType) query = query.eq("veg_type", input.vegType);
+        if (input.maxDishPrice !== undefined) query = query.lte("price", input.maxDishPrice);
+        const { data, error } = await query;
+        return { rows: data ?? [], error };
+      },
+    }));
+    const result = { restaurants, count: restaurants.length };
     return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
   });
 

@@ -86,6 +86,7 @@ export function filterDishesForProfile<T extends DishConstraintRecord>(
 export function applySearchConstraints(
   args: Record<string, unknown>,
   profile: UserProfileConstraints,
+  resolvedCity?: string | null,
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...args };
   const diet = (profile.diet || "").trim().toLowerCase().replaceAll("-", "");
@@ -94,7 +95,9 @@ export function applySearchConstraints(
     next.vegType = "veg";
   }
 
-  if (
+  if (typeof resolvedCity === "string" && resolvedCity.trim()) {
+    next.city = resolvedCity.trim();
+  } else if (
     (typeof next.city !== "string" || !next.city.trim()) &&
     profile.city?.trim()
   ) {

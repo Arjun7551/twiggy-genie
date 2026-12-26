@@ -12,7 +12,14 @@ import {
 } from "./constraints";
 import { toGeminiFunctionDeclarations } from "./gemini";
 import type { McpBridgeSession } from "./mcp-bridge";
-import { buildGenieSystemPrompt } from "./system-prompt";
+import {
+  emptyRestaurantSearchMessage,
+  resolveSearchCity,
+  restaurantSearchFailureMessage,
+  unresolvedCityToolResult,
+  type CityResolution,
+} from "./city-resolution";
+import { buildGenieSystemPrompt, formatCityResolutionInstruction } from "./system-prompt";
 import { isAutonomousToolAllowed } from "./tool-policy";
 import { collectCartRows } from "../commerce/cart-pagination";
 
@@ -279,10 +286,78 @@ function extractStructuredPayload(result: {
   return {};
 }
 
+const TERMINAL_SEARCH_OUTCOMES = new Set([
+  "empty",
+  "timeout",
+  "auth",
+  "unavailable",
+  "unsupported_city",
+  "ambiguous_city",
+  "missing_city",
+]);
+
+export function isTerminalSearchOutcome(outcome: unknown): boolean {
+  return typeof outcome === "string" && TERMINAL_SEARCH_OUTCOMES.has(outcome);
+}
+
+function classifyToolFailure(
+  toolName: string,
+  message: string,
+  city: string | null,
+): { summary: string; responsePayload: Record<string, unknown> } {
+  if (/timed out/i.test(message) && toolName === "search_restaurants") {
+    const summary = restaurantSearchFailureMessage("timeout", city);
+    return {
+      summary,
+      responsePayload: {
+        outcome: "timeout",
+        city,
+        error: summary,
+        guidance: "This request timed out. Do not describe it as zero matching restaurants.",
+      },
+    };
+  }
+  if (/timed out/i.test(message)) {
+    return {
+      summary: message,
+      responsePayload: { outcome: "timeout", error: message },
+    };
+  }
+  if (/unauthor|authentication failed|log in again|session expired|\b401\b/i.test(message)) {
+    const summary = restaurantSearchFailureMessage("auth", city);
+    return {
+      summary,
+      responsePayload: {
+        outcome: "auth",
+        error: summary,
+        guidance: "Ask the user to sign in again. Do not describe this as a timeout or an empty search.",
+      },
+    };
+  }
+  if (toolName === "search_restaurants") {
+    const summary = restaurantSearchFailureMessage("unavailable", city);
+    return {
+      summary,
+      responsePayload: {
+        outcome: "unavailable",
+        city,
+        error: summary,
+        guidance: "This is a temporary failure. Do not describe it as a timeout or as zero restaurants.",
+      },
+    };
+  }
+  return {
+    summary: message,
+    responsePayload: { error: message },
+  };
+}
+
 async function executeGuardedTool(params: {
   toolName: string;
   args: Record<string, unknown>;
   profile: UserProfileConstraints;
+  latestUserText: string;
+  cityDecision: CityResolution;
   userId?: string;
   supabase?: SupabaseClient;
   mcpSession: McpBridgeSession;
@@ -299,6 +374,8 @@ async function executeGuardedTool(params: {
     toolName,
     args,
     profile,
+    latestUserText,
+    cityDecision,
     userId,
     supabase,
     mcpSession,
@@ -322,7 +399,10 @@ async function executeGuardedTool(params: {
 
   let effectiveArgs = args;
   if (toolName === "search_restaurants") {
-    effectiveArgs = applySearchConstraints(args, profile);
+    if (cityDecision.status !== "resolved") {
+      return unresolvedCityToolResult(cityDecision);
+    }
+    effectiveArgs = applySearchConstraints(args, profile, cityDecision.city);
   }
 
   let pendingDishTotal = 0;
@@ -367,10 +447,30 @@ async function executeGuardedTool(params: {
     if (toolName === "search_restaurants") {
       const sanitized = sanitizeRestaurantResults(structured);
       const count = Number(sanitized.count ?? 0);
+      const city = typeof effectiveArgs.city === "string" ? effectiveArgs.city : null;
+      if (count === 0) {
+        const summary = emptyRestaurantSearchMessage(city ?? "that city", profile.diet, latestUserText);
+        return {
+          status: "ok",
+          summary,
+          responsePayload: {
+            ...sanitized,
+            outcome: "empty",
+            city,
+            guidance: `${summary} This is an empty result, not a timeout.`,
+          },
+        };
+      }
+      const summary = `Found ${count} restaurant${count === 1 ? "" : "s"}${city ? ` in ${city}` : ""}.`;
       return {
         status: "ok",
-        summary: `Found ${count} restaurant${count === 1 ? "" : "s"}.`,
-        responsePayload: sanitized,
+        summary,
+        responsePayload: {
+          ...sanitized,
+          outcome: "ok",
+          city,
+          guidance: "Describe these matching restaurants. Do not say the search timed out or returned no results.",
+        },
       };
     }
 
@@ -426,10 +526,12 @@ async function executeGuardedTool(params: {
     const safeMessage = redactSensitiveText(
       error instanceof Error ? error.message : `Tool "${toolName}" failed.`,
     );
+    const city = typeof effectiveArgs.city === "string" ? effectiveArgs.city : null;
+    const classified = classifyToolFailure(toolName, safeMessage, city);
     return {
       status: "error",
-      summary: safeMessage,
-      responsePayload: { error: safeMessage },
+      summary: classified.summary,
+      responsePayload: classified.responsePayload,
     };
   }
 }
@@ -465,7 +567,9 @@ export async function runGenieChatTurn(params: {
 
   const allowedTools = await mcpSession.listAllowedTools();
   const functionDeclarations = toGeminiFunctionDeclarations(allowedTools);
-  const systemInstruction = buildGenieSystemPrompt(profile);
+  const cityDecision = resolveSearchCity({ messages, profileCity: profile.city });
+  const latestUserText = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
+  const systemInstruction = `${buildGenieSystemPrompt(profile)}\n\n${formatCityResolutionInstruction(cityDecision)}`;
 
   const contents: Content[] = messages.map((msg) => ({
     role: msg.role === "assistant" ? "model" : "user",
@@ -586,6 +690,8 @@ export async function runGenieChatTurn(params: {
         toolName,
         args,
         profile,
+        latestUserText,
+        cityDecision,
         userId,
         supabase,
         mcpSession,
@@ -605,6 +711,12 @@ export async function runGenieChatTurn(params: {
         summary: outcome.summary,
         data: outcome.responsePayload,
       });
+
+      if (isTerminalSearchOutcome(outcome.responsePayload.outcome)) {
+        onEvent({ type: "text_delta", text: outcome.summary });
+        onEvent({ type: "done" });
+        return;
+      }
 
       responseParts.push({
         functionResponse: {

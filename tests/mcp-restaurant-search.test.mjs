@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectKeysetRows, sortRestaurantResults } from "../lib/mcp/restaurant-search.ts";
+import { collectKeysetRows, queryRestaurantsWithEligibleDishes, sortRestaurantResults } from "../lib/mcp/restaurant-search.ts";
 
 test("restaurant keyset pagination returns all filtered matches beyond 100 rows", async () => {
   const source = Array.from({ length: 150 }, (_, index) => ({
@@ -38,6 +38,42 @@ test("restaurant keyset pagination returns all filtered matches beyond 100 rows"
 test("restaurant pagination rejects fetch errors and duplicate/non-advancing pages", async () => {
   await assert.rejects(() => collectKeysetRows(async () => ({ rows: [], error: new Error("failed") })), /pagination failed/);
   await assert.rejects(() => collectKeysetRows(async () => ({ rows: [{ id: "R1" }, { id: "R1" }], error: null }), 2), /did not advance consistently/);
+});
+
+test("restaurant search filters by city before loading dishes", async () => {
+  const restaurants = [
+    { id: "R1", city: "Mumbai", rating: 5 },
+    { id: "R2", city: "Pune", rating: 4 },
+    { id: "R3", city: "Mumbai", rating: 3 },
+  ];
+  const dishes = [
+    { id: "D1", restaurant_id: "R1", veg_type: "veg" },
+    { id: "D2", restaurant_id: "R2", veg_type: "veg" },
+    { id: "D3", restaurant_id: "R3", veg_type: "nonveg" },
+  ];
+  const dishQueries = [];
+  const matched = await queryRestaurantsWithEligibleDishes({
+    idChunkSize: 1,
+    fetchRestaurantPage: async (cursor, pageSize) => {
+      const rows = restaurants
+        .filter((row) => row.city === "Mumbai")
+        .filter((row) => cursor === null || row.id > cursor)
+        .slice(0, pageSize);
+      return { rows, error: null };
+    },
+    fetchDishPage: async (restaurantIds, cursor, pageSize) => {
+      dishQueries.push([...restaurantIds]);
+      const rows = dishes
+        .filter((row) => restaurantIds.includes(row.restaurant_id))
+        .filter((row) => cursor === null || row.id > cursor)
+        .slice(0, pageSize);
+      return { rows, error: null };
+    },
+    isDishEligible: (dish) => dish.veg_type === "veg",
+  });
+
+  assert.deepEqual(matched.map((row) => row.id), ["R1"]);
+  assert.deepEqual(dishQueries, [["R1"], ["R3"]]);
 });
 
 test("restaurant result sorting is stable for tied and null ratings", () => {

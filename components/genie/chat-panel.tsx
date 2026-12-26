@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { genieComposerPlaceholder } from "@/lib/ai/city-resolution";
 import { hydrateConversationMessages } from "@/lib/ai/conversation-contract";
 import { filterDishesForProfile } from "@/lib/ai/constraints";
 import { consumeNdjsonStream } from "@/lib/ai/stream-client";
@@ -89,6 +90,7 @@ export function ChatPanel({
   const [bannerError, setBannerError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const sendLockRef = useRef(false);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const nextIdRef = useRef(0);
 
@@ -117,7 +119,8 @@ export function ChatPanel({
 
   async function sendMessage(textToSend: string) {
     const trimmed = textToSend.trim();
-    if (!trimmed || isStreaming || conversationLoading || conversationError) return;
+    if (!trimmed || isStreaming || sendLockRef.current || conversationLoading || conversationError) return;
+    sendLockRef.current = true;
 
     let activeConversationId = conversationId;
     if (!activeConversationId) {
@@ -309,6 +312,7 @@ export function ChatPanel({
         );
       }
     } finally {
+      sendLockRef.current = false;
       setIsStreaming(false);
       abortRef.current = null;
     }
@@ -550,7 +554,17 @@ export function ChatPanel({
           role="alert"
           className="mx-4 mb-2 flex items-center justify-between rounded-xl border border-terracotta bg-terracotta/15 px-3.5 py-2 text-xs font-medium text-forest sm:mx-6"
         >
-          <span>{bannerError}</span>
+          <span>
+            {bannerError}
+            {/log in|sign in|session expired/i.test(bannerError) ? (
+              <>
+                {" "}
+                <Link href="/login" className="font-bold text-terracotta underline">
+                  Sign in
+                </Link>
+              </>
+            ) : null}
+          </span>
           <button
             type="button"
             onClick={() => setBannerError(null)}
@@ -580,7 +594,7 @@ export function ChatPanel({
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isStreaming || conversationLoading || Boolean(conversationError)}
-            placeholder="Ask Mirchi-Jin... (e.g. 'vegetarian restaurants in Pune')"
+            placeholder={genieComposerPlaceholder(profile.city)}
             className="max-h-32 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-forest placeholder:text-forest/45 focus:outline-none disabled:opacity-60"
           />
 
